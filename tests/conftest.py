@@ -116,6 +116,29 @@ def _dummy_api_keys(monkeypatch):
         monkeypatch.setenv(env_var, os.environ.get(env_var) or "placeholder")
 
 
+@pytest.fixture
+def upstream_vendors():
+    """The upstream (US) vendor set, for tests that exercise those vendors.
+
+    The product default is NEPSE, so a test of a Yahoo/SEC/FRED path has to say
+    so; otherwise it asks nepalstock.com.np and the network guard stops it.
+    """
+    from tradingagents.dataflows.config import set_config
+
+    set_config(
+        {
+            "data_vendors": {
+                "core_stock_apis": "yfinance",
+                "technical_indicators": "yfinance",
+                "fundamental_data": "sec_edgar,yfinance",
+                "news_data": "yfinance",
+                "macro_data": "fred",
+                "prediction_markets": "polymarket",
+            }
+        }
+    )
+
+
 @pytest.fixture(autouse=True)
 def _isolate_config():
     """Reset the global dataflows config before and after each test.

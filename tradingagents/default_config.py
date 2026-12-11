@@ -22,6 +22,7 @@ _ENV_OVERRIDES = {
     "TRADINGAGENTS_MAX_TOOL_ROUNDS":      "max_tool_rounds",
     "TRADINGAGENTS_CHECKPOINT_ENABLED":   "checkpoint_enabled",
     "TRADINGAGENTS_BENCHMARK_TICKER":     "benchmark_ticker",
+    "TRADINGAGENTS_NEPSE_FUNDAMENTALS_CSV": "nepse_fundamentals_csv",
     "TRADINGAGENTS_TEMPERATURE":          "temperature",
     "TRADINGAGENTS_LLM_MAX_RETRIES":      "llm_max_retries",
     "TRADINGAGENTS_MAX_TOKENS":           "max_tokens",
@@ -155,15 +156,20 @@ def build_default_config() -> dict:
         # The configured value is the exact vendor chain — requests are NOT silently
         # routed to vendors you didn't choose. For ordered fallback, list several,
         # e.g. "yfinance,alpha_vantage". "default" uses all available vendors.
+        # This fork trades the Nepal Stock Exchange, so every category defaults
+        # to the NEPSE vendor. Set any entry back to e.g. "yfinance" for US
+        # tickers - the router never mixes vendors inside a category chain it
+        # was not told to mix. Options: nepse, yfinance, alpha_vantage,
+        # sec_edgar, fred, polymarket.
         "data_vendors": {
-            "core_stock_apis": "yfinance",       # Options: alpha_vantage, yfinance
-            "technical_indicators": "yfinance",  # Options: alpha_vantage, yfinance
-            # Statements come from SEC EDGAR as filed (US filers), then Yahoo; the
-        # overview and insider tools, which SEC EDGAR does not serve, from Yahoo.
-        "fundamental_data": "sec_edgar,yfinance",  # Options: sec_edgar, alpha_vantage, yfinance
-            "news_data": "yfinance",             # Options: alpha_vantage, yfinance
-            "macro_data": "fred",                # Options: fred (needs FRED_API_KEY)
-            "prediction_markets": "polymarket",  # Options: polymarket (keyless)
+            "core_stock_apis": "nepse",
+            "technical_indicators": "nepse",
+            "fundamental_data": "nepse",
+            "news_data": "nepse",
+            # NEPSE has no macro feed and no prediction markets; these two
+            # vendors return an explicit "not available" sentinel.
+            "macro_data": "nepse",
+            "prediction_markets": "nepse",
         },
         # Tool-level configuration (takes precedence over category-level)
         "tool_vendors": {
@@ -202,6 +208,21 @@ def build_default_config() -> dict:
             ".SA":  "^BVSP",       # B3 Brazil (Ibovespa)
             "":     "SPY",         # default for US-listed tickers (no suffix)
         },
+        # NEPSE-specific knobs.
+        # Benchmark used when the price vendor is NEPSE: the official NEPSE Index
+        # where daily closes have been cached, an equal-weighted basket proxy for
+        # older windows (see vendors/nepse/index.py).
+        "nepse_benchmark": "NEPSE",
+        "nepse_benchmark_basket": [
+            "NABIL", "NICA", "GBIME", "NMB", "SANIMA", "KBL",
+            "NBL", "ADBL", "SCB", "PRVU", "NTC", "NLIC",
+        ],
+        # CSV of quarterly headline figures; None uses the packaged template,
+        # which ships empty on purpose. See vendors/nepse/data/README.md.
+        "nepse_fundamentals_csv": None,
+        # A full session's floorsheet is ~40k contracts in ~90 pages; cap the
+        # fetch so a slow day cannot stall the run, and log when it truncates.
+        "nepse_floorsheet_max_pages": 120,
 
     })
 

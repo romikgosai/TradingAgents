@@ -13,7 +13,7 @@ import tradingagents.dataflows.vendors.yahoo.news as ynews
 from tradingagents.memory import settlement
 
 
-def test_identity_lookup_normalizes_symbol(monkeypatch):
+def test_identity_lookup_normalizes_symbol(monkeypatch, upstream_vendors):
     seen = {}
 
     class FakeTicker:
@@ -33,7 +33,7 @@ def test_identity_lookup_normalizes_symbol(monkeypatch):
     assert identity.get("company_name") == "Gold Futures"
 
 
-def test_fetch_returns_normalizes_symbol(monkeypatch):
+def test_fetch_returns_normalizes_symbol(monkeypatch, upstream_vendors):
     queried = []
 
     class FakeTicker:

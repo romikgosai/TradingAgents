@@ -7,8 +7,8 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
+from tradingagents.dataflows.closes import get_closes
 from tradingagents.dataflows.symbols import normalize_symbol
-from tradingagents.dataflows.vendors.yahoo.market import get_closes
 
 logger = logging.getLogger(__name__)
 
@@ -16,12 +16,14 @@ logger = logging.getLogger(__name__)
 def resolve_benchmark(ticker: str, config: dict) -> str:
     """Pick the benchmark ticker for alpha calculation against ``ticker``.
 
-    ``config["benchmark_ticker"]`` overrides everything when set; otherwise
-    the suffix map matches the ticker's exchange suffix (e.g. ``.T`` for
-    Tokyo). US-listed tickers without a dotted suffix fall through to the
-    empty-suffix entry (SPY by default). Unrecognised suffixes, including
-    US tickers with dots like ``BRK.B``, also take the empty-suffix entry.
-    Returns are compared as percentages, each in its own currency.
+    ``config["benchmark_ticker"]`` overrides everything when set. When prices
+    come from the NEPSE vendor, the benchmark is the NEPSE Index: no suffix map
+    entry can describe a Nepali ticker, and comparing a Nepali bank with SPY
+    would measure currency and market, not the decision. Otherwise the suffix
+    map matches the ticker's exchange suffix (e.g. ``.T`` for Tokyo), and
+    US-listed tickers without a dotted suffix fall through to the empty-suffix
+    entry (SPY by default). Returns are compared as percentages, each in its
+    own currency.
     """
 
     explicit = config.get("benchmark_ticker")
@@ -29,12 +31,19 @@ def resolve_benchmark(ticker: str, config: dict) -> str:
         # Same alias mapping as the analyzed ticker; an unmapped alias finds
         # no prices, and the decision would stay pending for good.
         return normalize_symbol(explicit)
+    if _uses_nepse_prices(config):
+        return normalize_symbol(config.get("nepse_benchmark") or "NEPSE")
     benchmark_map = config.get("benchmark_map", {})
     ticker_upper = normalize_symbol(ticker)
     for suffix, benchmark in benchmark_map.items():
         if suffix and ticker_upper.endswith(suffix.upper()):
             return benchmark
     return benchmark_map.get("", "SPY")
+
+
+def _uses_nepse_prices(config: dict) -> bool:
+    vendors = (config.get("data_vendors") or {}).get("core_stock_apis", "")
+    return "nepse" in str(vendors).split(",")
 
 
 def _now() -> pd.Timestamp:

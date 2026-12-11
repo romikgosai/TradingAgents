@@ -56,29 +56,56 @@ def bind_structured(llm: Any, schema: type[T], agent_name: str) -> Any | None:
         return None
 
 
+# Thinking models (DeepSeek V4.x, MiniMax M2.x) often reason their way to a
+# correct answer and then write it as prose instead of calling the schema tool,
+# which loses the typed result. Repeating the request with an explicit
+# instruction recovers most of those turns without paying for a free-text
+# answer that no downstream agent can parse.
+TOOL_USE_NUDGE = (
+    "Respond only by calling the provided tool with every required field "
+    "filled in. Do not answer in prose."
+)
+
+
+def _nudged(prompt: Any) -> Any:
+    """Return ``prompt`` with the tool-use instruction appended."""
+    if isinstance(prompt, str):
+        return f"{prompt}\n\n{TOOL_USE_NUDGE}"
+    if isinstance(prompt, list):
+        return [*prompt, {"role": "user", "content": TOOL_USE_NUDGE}]
+    return prompt
+
+
 def invoke_structured(structured_llm: Any | None, prompt: Any, agent_name: str) -> T | None:
     """Run the structured call; ``None`` when there is none or it fails.
 
     ``prompt`` is whatever the underlying LLM accepts (a string for chat
     invocations, a list of message dicts for chat models that take that
     shape), so a caller can forward the same value to its free-text fallback.
+    A miss is retried once as a structured call with ``TOOL_USE_NUDGE`` before
+    giving up, because a prose answer is a lost typed result -- not a bad one.
     """
     if structured_llm is None:
         return None
-    try:
-        result = structured_llm.invoke(prompt)
-        if result is None:
-            # A thinking model can answer in plain text instead of calling
-            # the tool, leaving the parser with nothing to return. Treat it
-            # as a structured miss and fall back, with a clear reason.
-            raise ValueError("structured output returned no parsed result")
-        return result
-    except Exception as exc:
-        logger.warning(
-            "%s: structured-output invocation failed (%s); retrying once as free text",
-            agent_name, exc,
-        )
-        return None
+    last_error: Exception | None = None
+    for attempt, candidate in enumerate((prompt, _nudged(prompt))):
+        try:
+            result = structured_llm.invoke(candidate)
+            if result is None:
+                # A thinking model can answer in plain text instead of calling
+                # the tool, leaving the parser with nothing to return.
+                raise ValueError("structured output returned no parsed result")
+            return result
+        except Exception as exc:
+            last_error = exc
+            logger.debug(
+                "%s: structured-output attempt %d failed (%s)", agent_name, attempt + 1, exc
+            )
+    logger.warning(
+        "%s: structured-output invocation failed (%s); falling back to free text",
+        agent_name, last_error,
+    )
+    return None
 
 
 def invoke_structured_or_freetext(

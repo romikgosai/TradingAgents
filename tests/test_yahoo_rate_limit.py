@@ -33,7 +33,7 @@ def _rate_limited(*args, **kwargs):
 
 
 @pytest.fixture
-def yahoo(monkeypatch, tmp_path):
+def yahoo(monkeypatch, tmp_path, upstream_vendors):
     set_config({"data_cache_dir": str(tmp_path)})
     monkeypatch.setattr(common.time, "sleep", lambda seconds: None)
     for module in (common, fundamentals):

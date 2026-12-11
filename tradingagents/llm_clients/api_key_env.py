@@ -35,6 +35,8 @@ PROVIDER_API_KEY_ENV: dict[str, str | None] = {
     "kimi":       "MOONSHOT_API_KEY",
     "groq":       "GROQ_API_KEY",
     "nvidia":     "NVIDIA_API_KEY",
+    # OpenCode Go: the env var overrides the token OpenCode itself stores.
+    "opencode":   "OPENCODE_API_KEY",
     # A ChatGPT plan authenticates with the person's sign-in, not a key.
     "chatgpt":    None,
     # Local runtimes do not authenticate.

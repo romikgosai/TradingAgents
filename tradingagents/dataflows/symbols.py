@@ -12,6 +12,7 @@ differ from the broker / TradingView / MT5 style symbols users often type:
     SPX500, US500     ^GSPC             index CFDs map to Yahoo index symbols
     09992.HK, 700.HK  9992.HK, 0700.HK  HK codes are zero-padded to 4 digits
     600519.SH         600519.SS         Yahoo spells Shanghai ``.SS``
+    NABIL.NEPSE       NABIL             NEPSE tickers are bare upper-case
 
 Passing the raw broker symbol to Yahoo returns an empty result, which the
 agents previously received as free text and could hallucinate a price
@@ -100,6 +101,16 @@ def _normalize_crypto(s: str) -> str | None:
     return f"{base}-USD" if base else None
 
 
+_NEPSE_SUFFIXES = (".NEPSE", ".NEP")
+
+
+def _strip_nepse_suffix(symbol: str) -> str:
+    for suffix in _NEPSE_SUFFIXES:
+        if symbol.endswith(suffix):
+            return symbol[: -len(suffix)]
+    return symbol
+
+
 def normalize_symbol(raw: str) -> str:
     """Map a user/broker symbol to its canonical Yahoo Finance symbol.
 
@@ -111,7 +122,10 @@ def normalize_symbol(raw: str) -> str:
       4. HK rule: a numeric ``.HK`` code -> Yahoo's 4-digit padding
          (``09992.HK`` -> ``9992.HK``, ``700.HK`` -> ``0700.HK``).
       5. Shanghai rule: ``600519.SH`` -> ``600519.SS``.
-      6. Otherwise the upper-cased symbol is returned unchanged (plain
+      6. NEPSE rule: a ``.NEPSE`` / ``.NEP`` suffix is dropped - the exchange
+         writes tickers bare, and any other suffix would read as a foreign
+         listing. Whether the bare symbol exists is the NEPSE catalogue's job.
+      7. Otherwise the upper-cased symbol is returned unchanged (plain
          equities, ETFs, Yahoo-native symbols like ``GC=F`` or ``^GSPC``).
 
     A trailing ``+`` (broker CFD marker, e.g. ``XAUUSD+``) is stripped before
@@ -125,19 +139,20 @@ def normalize_symbol(raw: str) -> str:
     # Broker CFD/qualifier suffixes Yahoo never uses.
     s = s.rstrip("+")
 
-    crypto = _normalize_crypto(s)
-    if s in _ALIASES:
+    nepse = _strip_nepse_suffix(s)
+    crypto = _normalize_crypto(nepse)
+    if nepse in _ALIASES:
         canonical = _ALIASES[s]
     elif crypto is not None:
         canonical = crypto
-    elif len(s) == 6 and s[:3] in _FOREX_CURRENCIES and s[3:] in _FOREX_CURRENCIES:
-        canonical = f"{s}=X"
-    elif hk := _HK_CODE.match(s):
+    elif len(nepse) == 6 and nepse[:3] in _FOREX_CURRENCIES and nepse[3:] in _FOREX_CURRENCIES:
+        canonical = f"{nepse}=X"
+    elif hk := _HK_CODE.match(nepse):
         canonical = f"{int(hk.group(1)):04d}.HK"
-    elif sh := _SHANGHAI_SH.match(s):
+    elif sh := _SHANGHAI_SH.match(nepse):
         canonical = f"{sh.group(1)}.SS"
     else:
-        canonical = s
+        canonical = nepse
 
     if canonical != raw.strip().upper():
         logger.info("Resolved symbol %r to Yahoo symbol %r", raw, canonical)

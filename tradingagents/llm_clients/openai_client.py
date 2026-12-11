@@ -208,11 +208,31 @@ def _chatgpt_credential() -> Callable[[], str]:
     return credential()
 
 
+def _opencode_key() -> str:
+    from .opencode_auth import token
+
+    return token()
+
+
+def _opencode_headers() -> dict[str, str]:
+    """OpenCode Go routes and caches per conversation, and asks clients to name themselves."""
+    from .opencode_auth import headers
+
+    return headers()
+
+
 # Kwargs forwarded from user config to ChatOpenAI
 _PASSTHROUGH_KWARGS = (
     "timeout", "max_retries", "reasoning_effort", "temperature", "max_tokens",
     "api_key", "callbacks", "http_client", "http_async_client",
 )
+
+# A gateway can accept a request and then never finish the stream: during the
+# five-year sweep an OpenCode Go call sat open for eight hours and froze the
+# whole grid, because the SDK default is no read timeout. Ten minutes is far
+# above a slow reasoning call (300 s measured) and low enough that a stalled
+# cell fails and the sweep moves on.
+DEFAULT_REQUEST_TIMEOUT = 600.0
 
 # OpenAI's ``reasoning_effort`` is only accepted by reasoning models — GPT-5 and
 # later, and the o-series. Non-reasoning models (gpt-4.1, gpt-4o, ...) 400 with
@@ -255,6 +275,12 @@ class ProviderSpec:
     # only to its pinned base_url, and never alongside an API key.
     credential: Callable[[], Callable[[], str]] | None = None
     pinned_base_url: bool = False             # refuse any other endpoint for this provider
+    # Headers a gateway requires on every request (session affinity, client id).
+    # A callable so each client instance gets its own session identifier.
+    default_headers: Callable[[], dict[str, str]] | None = None
+    # Key resolved from somewhere other than the environment (another app's
+    # credential store); consulted only when the env var is unset.
+    key_loader: Callable[[], str] | None = None
 
 
 # Single source of truth for the OpenAI-compatible provider family. Dual-region
@@ -278,6 +304,13 @@ OPENAI_COMPATIBLE_PROVIDERS: dict[str, ProviderSpec] = {
     "ollama":     ProviderSpec(base_url="http://localhost:11434/v1", base_url_env="OLLAMA_BASE_URL",
                                key_optional=True, placeholder_key="ollama",
                                chat_class=LocalCompatibleChatOpenAI),
+    # The OpenCode Go subscription: an OpenAI-compatible endpoint whose key is
+    # either in the environment or in the sign-in OpenCode already stores.
+    "opencode":   ProviderSpec(base_url="https://opencode.ai/inference/go/v1",
+                               base_url_env="OPENCODE_BASE_URL",
+                               key_loader=_opencode_key,
+                               pinned_base_url=True,
+                               default_headers=_opencode_headers),
     # The person's ChatGPT plan, through their own sign-in.
     "chatgpt":    ProviderSpec(base_url="https://api.openai.com/v1", chat_class=ChatGPTPlanChatOpenAI,
                                use_responses_api=True, credential=_chatgpt_credential,
@@ -366,6 +399,8 @@ class OpenAIClient(BaseLLMClient):
                 )
             if base_url:
                 llm_kwargs["base_url"] = base_url
+            if spec.default_headers is not None:
+                llm_kwargs["default_headers"] = spec.default_headers()
 
             # API key: required unless key_optional; keyless local servers get a
             # placeholder. The env-var name is the single source in api_key_env.
@@ -378,6 +413,8 @@ class OpenAIClient(BaseLLMClient):
                 llm_kwargs["api_key"] = spec.credential()
             elif api_key:
                 llm_kwargs["api_key"] = api_key
+            elif spec.key_loader is not None:
+                llm_kwargs["api_key"] = spec.key_loader()
             elif spec.key_optional:
                 llm_kwargs["api_key"] = spec.placeholder_key
             elif api_key_env:
@@ -402,6 +439,10 @@ class OpenAIClient(BaseLLMClient):
             if key == "reasoning_effort" and not _supports_reasoning_effort(self.model):
                 continue
             llm_kwargs[key] = self.kwargs[key]
+
+        # A stalled stream must fail, not hang the caller. Only a value the
+        # caller supplied overrides this.
+        llm_kwargs.setdefault("timeout", DEFAULT_REQUEST_TIMEOUT)
 
         # The subclass (provider quirks) comes from the registry spec.
         return chat_cls(**llm_kwargs)

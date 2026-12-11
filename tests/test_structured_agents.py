@@ -212,6 +212,40 @@ def test_invoke_structured_falls_back_when_result_is_none():
 
 
 @pytest.mark.unit
+def test_a_prose_answer_is_retried_with_a_tool_use_instruction():
+    # Thinking models answer correctly but in prose instead of calling the
+    # schema tool; the retry keeps the typed result instead of dropping to
+    # free text downstream (#1051).
+    from tradingagents.agents.schemas import TraderProposal
+    from tradingagents.agents.structured import TOOL_USE_NUDGE, invoke_structured
+
+    proposal = TraderProposal(action=TraderAction.BUY, reasoning="Retried.")
+    prompts: list[str] = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return None if len(prompts) == 1 else proposal
+
+    structured = MagicMock()
+    structured.invoke.side_effect = answer
+
+    assert invoke_structured(structured, "prompt", "Trader") is proposal
+    assert len(prompts) == 2
+    assert TOOL_USE_NUDGE in prompts[1]
+
+
+@pytest.mark.unit
+def test_the_tool_use_retry_also_gives_up_on_a_second_miss():
+    from tradingagents.agents.structured import invoke_structured
+
+    structured = MagicMock()
+    structured.invoke.return_value = None
+
+    assert invoke_structured(structured, "prompt", "Trader") is None
+    assert structured.invoke.call_count == 2
+
+
+@pytest.mark.unit
 class TestTraderAgent:
     def test_structured_path_produces_rendered_markdown(self):
         captured = {}

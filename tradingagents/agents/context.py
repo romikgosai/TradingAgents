@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from tradingagents.dataflows.date_window import is_historical
-from tradingagents.dataflows.vendors.yahoo.fundamentals import get_company_profile
+from tradingagents.dataflows.profile import get_company_profile
 
 logger = logging.getLogger(__name__)
 
@@ -87,16 +87,12 @@ def _identity(ticker: str) -> dict:
     """The vendor's identity fields for ``ticker``; raises if the lookup fails."""
     info = get_company_profile(ticker)
     identity: dict[str, str] = {}
-    company_name = _clean_identity_value(info.get("longName")) or _clean_identity_value(
-        info.get("shortName")
-    )
-    if company_name:
-        identity["company_name"] = company_name
     for source_key, target_key in (
+        ("company_name", "company_name"),
         ("sector", "sector"),
         ("industry", "industry"),
         ("exchange", "exchange"),
-        ("quoteType", "quote_type"),
+        ("quote_type", "quote_type"),
     ):
         value = _clean_identity_value(info.get(source_key))
         if value:

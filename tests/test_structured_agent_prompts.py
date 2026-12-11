@@ -149,7 +149,7 @@ def test_constraint_text_is_unambiguous():
 
 
 @pytest.mark.unit
-def test_the_sentiment_prompt_names_the_subreddits_searched(monkeypatch):
+def test_the_sentiment_prompt_names_the_subreddits_searched(monkeypatch, upstream_vendors):
     from tradingagents.agents.schemas import SentimentBand, SentimentReport
 
     monkeypatch.setattr(sentiment, "fetch_stocktwits_messages", lambda *a, **k: "st")

@@ -259,7 +259,7 @@ def test_the_first_failure_cancels_the_requests_not_yet_sent(jev, post, monkeypa
 
 
 @pytest.mark.unit
-def test_the_sentiment_analyst_hands_the_screen_to_both_social_fetchers(monkeypatch):
+def test_the_sentiment_analyst_hands_the_screen_to_both_social_fetchers(monkeypatch, upstream_vendors):
     from langchain_core.messages import AIMessage
 
     from tradingagents.agents.analysts import sentiment_analyst

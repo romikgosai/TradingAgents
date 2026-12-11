@@ -531,7 +531,7 @@ class TestDeferredReflection:
 
     # settlement.fetch_returns
 
-    def test_fetch_returns_valid_ticker(self):
+    def test_fetch_returns_valid_ticker(self, upstream_vendors):
         stock_prices = [100.0, 102.0, 104.0, 103.0, 105.0, 106.0, 107.0]
         spy_prices   = [400.0, 402.0, 404.0, 403.0, 405.0, 406.0, 407.0]
         with patch("yfinance.Ticker") as mock_ticker_cls:
@@ -547,7 +547,7 @@ class TestDeferredReflection:
         # resolution date = the bar `days` sessions after entry, the first close after the decision (#1251)
         assert resolved == "2026-01-11"
 
-    def test_fetch_returns_too_recent(self):
+    def test_fetch_returns_too_recent(self, upstream_vendors):
         """Only 1 data point available → returns all-None, no crash."""
         with patch("yfinance.Ticker") as mock_ticker_cls:
             m = MagicMock()
@@ -556,7 +556,7 @@ class TestDeferredReflection:
             raw, alpha, days, resolved = settlement.fetch_returns("NVDA", "2026-04-19")
         assert (raw, alpha, days, resolved) == (None, None, None, None)
 
-    def test_fetch_returns_delisted(self):
+    def test_fetch_returns_delisted(self, upstream_vendors):
         """Empty DataFrame → returns all-None, no crash."""
         with patch("yfinance.Ticker") as mock_ticker_cls:
             m = MagicMock()
@@ -565,7 +565,7 @@ class TestDeferredReflection:
             raw, alpha, days, resolved = settlement.fetch_returns("XXXXXFAKE", "2026-01-10")
         assert (raw, alpha, days, resolved) == (None, None, None, None)
 
-    def test_fetch_returns_spy_shorter_than_stock(self):
+    def test_fetch_returns_spy_shorter_than_stock(self, upstream_vendors):
         """SPY having fewer rows than the stock (but still a full window) must
         not raise IndexError."""
         stock_prices = [100.0, 102.0, 104.0, 103.0, 105.0, 106.0, 107.0, 108.0]  # 8 rows
@@ -581,7 +581,7 @@ class TestDeferredReflection:
         assert days == 5  # full holding window used for both series
         assert resolved == "2026-01-11"
 
-    def test_a_decision_is_scored_from_the_first_close_after_its_date(self):
+    def test_a_decision_is_scored_from_the_first_close_after_its_date(self, upstream_vendors):
         """#1518: news published after the close on the decision date reaches the
         analysts, so the close of that date is not a price they could have traded at."""
         stock_prices = [100.0, 150.0, 150.0, 150.0, 150.0, 150.0, 165.0]   # jumps on the next close
@@ -596,7 +596,7 @@ class TestDeferredReflection:
         assert raw == pytest.approx(0.10) and alpha == pytest.approx(0.10)   # 150 -> 165, not 100 -> 150
         assert resolved == "2026-01-11"
 
-    def test_fetch_returns_incomplete_window_stays_pending(self):
+    def test_fetch_returns_incomplete_window_stays_pending(self, upstream_vendors):
         """#1169: a rerun before the full holding window has traded returns
         unavailable (all-None) so the entry stays pending, rather than settling
         on a premature partial return."""
@@ -1044,7 +1044,7 @@ def test_the_reflection_states_the_window_it_judges():
 
 
 @pytest.mark.unit
-def test_a_longer_window_asks_for_enough_price_history(monkeypatch):
+def test_a_longer_window_asks_for_enough_price_history(monkeypatch, upstream_vendors):
     """Trading days are not calendar days: a 21-day window needs about a month
     of bars, and asking for 28 days left every outcome unsettled."""
     asked = {}

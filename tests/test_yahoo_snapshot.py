@@ -66,7 +66,7 @@ class TestVerifiedSnapshot:
 
 @pytest.mark.unit
 class TestTool:
-    def test_tool_delegates_to_builder(self, monkeypatch):
+    def test_tool_delegates_to_builder(self, monkeypatch, upstream_vendors):
         from tradingagents.agents.tools import get_verified_market_snapshot
         monkeypatch.setattr(validator, "load_ohlcv", lambda s, d, fill_gaps=True: _sample_ohlcv())
         out = get_verified_market_snapshot.invoke(

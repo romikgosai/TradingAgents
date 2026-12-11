@@ -382,6 +382,78 @@ tradingagents backtest NVDA,AAPL --start 2026-06-01 --end 2026-08-01 --every 7
 
 Each cell is scored on realized alpha against the instrument's regional benchmark, grouped by rating. A decision is entered at the first close after its date, because a run reads news published after that day's close. Your own memory log is never written to, and re-running the same grid with `run_id=result.run_id` skips the cells that already ran, so an interrupted sweep continues where it stopped.
 
+## NEPSE (Nepal Stock Exchange)
+
+This fork targets NEPSE rather than US equities: the default `data_vendors` are
+all `nepse`, the benchmark is the NEPSE Index, and every agent prompt carries
+NEPSE's trading constraints (long-only, ±15% daily band, T+2, 10-share lots,
+NPR sizing, no US filings or Fed context).
+
+```python
+config = DEFAULT_CONFIG.copy()          # already NEPSE
+ta = TradingAgentsGraph(config=config)
+_, decision = ta.propagate("NABIL", "2026-11-27")
+```
+
+A full workflow skill — screen → backtest → holdings review → TMS
+verification (DP holding, order book, settlement/collateral credit-for-sale,
+available limit) → order tickets, with the failure modes and honesty rules
+learned running it on a real book — lives in
+[`skills/nepse-tradingagents/SKILL.md`](skills/nepse-tradingagents/SKILL.md).
+
+Data comes from the exchange's own API (`nepalstock.com.np`), authenticated with
+a short-lived token that is un-salted in pure Python, plus Sharesansar for index
+history and Google News RSS for coverage. No key or subscription is needed.
+
+What each analyst gets:
+
+| Input | NEPSE source | Notes |
+|---|---|---|
+| Prices, volume | exchange daily history, paged | no per-session open price; ~365 days |
+| Indicators | same frame via `stockstats` | close/EMA/SMA/RSI/MACD/Bollinger/ATR/VWMA/MFI |
+| Fundamentals | `data/quarterly_fundamentals.csv` | hand-maintained; P/E, P/B, EPS, BVPS |
+| Balance sheet, cash flow, income statement | *unavailable* | explicit sentinel, never invented |
+| News | Google News RSS, name-based queries | rate-limit retried and cached |
+| Sentiment | broker floorsheet (net accumulation, concentration) | latest session only; withheld for older dates |
+| Benchmark | NEPSE Index daily closes (Sharesansar) | equal-weight basket proxy if unreachable |
+
+Two scripts cover the workflow:
+
+```bash
+# 1. Cheap screen: turnover, trend, volatility, audited valuation -> shortlist
+.venv/bin/python scripts/nepse_screen.py --top 15
+
+# 2. Score the graph over past sessions against the NEPSE Index
+.venv/bin/python scripts/nepse_backtest.py --screen 5 --start 2026-06-01 --every 14
+
+# 3. Review a real book, position by position, and write tickets
+.venv/bin/python scripts/nepse_holdings.py --holdings NABIL=100,ADBL=50 --cash 0
+```
+
+`scripts/nepse_post_close.sh` chains the cheap parts of a weekday evening:
+refresh the index history, screen the market, then review every holding. The
+review costs about 13 minutes per scrip, so the script is meant to be launched
+detached rather than waited on:
+
+```bash
+setsid nohup scripts/nepse_post_close.sh > /tmp/nepse_post_close.log 2>&1 &
+```
+
+The holdings list is an argument, not something the script can read: TMS shows
+DP holdings only inside a logged-in browser session. Update `NEPSE_HOLDINGS`
+after every fill.
+
+Known limits, stated rather than papered over: prices are as traded, so bonus
+and right issues are not adjusted for; fundamentals exist only for the scrips
+someone has entered in the CSV; the floorsheet is not a point-in-time archive, so
+a backdated run gets no broker flow; and NEPSE has no retail order API, so this
+is research only - nothing here places an order. Publishing advice based on it
+needs a SEBON licence.
+
+The `opencode` provider talks to OpenCode Go (`OPENCODE_API_KEY`, or the token
+already in the local OpenCode store) and serves `deepseek-v4.1-flash` and
+friends.
+
 ## Reproducibility
 
 TradingAgents is LLM-driven, so two runs of the same ticker and date can differ. This is expected for a research tool built on language models, not a defect. The variation comes from a few distinct sources, and it helps to separate them.
